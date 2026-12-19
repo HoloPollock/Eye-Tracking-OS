@@ -4,7 +4,7 @@
   <br>
 </h6>
 
-<h4 align="center">Eye-OS is a gaze-based operating system, built as the cumulative project for CISC-325 (Human-Computer Interaction). Try it yourself at <a href='https://beanjuice.ca/'>beanjuice.ca</a>.</h4>
+<h4 align="center">Eye-OS is a gaze-based operating system, built as the cumulative project for CISC-325 (Human-Computer Interaction).</h4>
 
 <p align="center">
   <a href="#description">Description</a> •
@@ -17,7 +17,21 @@
 
 ![screenshot](https://raw.githubusercontent.com/qjack001/Eye-Tracking-OS/master/assets/screenshot.png)
 
+## Run Eye-OS
+
+Serve this directory over HTTPS or run `python3 -m http.server 3000 --bind 127.0.0.1` and open [localhost:3000](http://localhost:3000/) in a recent desktop browser. Use a wide window for the original fixed-position layout. No build step is needed.
+
+- **Full demo** asks for camera access. Wait for the square to turn green. Keep your head comfortably still, look at each of the nine dots for a moment and click it while looking at it. Press **C** to finish.
+- Look at a control until it highlights, then press **Space** to activate it. A glance alone never activates a control. Press **C** again to recalibrate after moving the camera or changing your posture.
+- **Escape** releases the camera and forgets the calibration. **Use mouse** skips the camera entirely. You can also use the mouse if camera access is unavailable.
+
+The tracker runs [MediaPipe Face Landmarker](vendor/mediapipe/README.md) in a browser worker with one frame in flight. The camera frames and calibration stay in memory on your device. Each eye is calibrated separately from recent frames at each dot. The more reliable eye contributes more to the result. A short median filter and speed-dependent smoothing reduce jitter. The cursor and hit test share the same center, and a control must remain the best match for 100 ms before it highlights.
+
+Run `node tests/gaze.test.mjs` with Node 22.7+ to test calibration, filtering and targeting. For a live check, try moving between neighboring posters, blinking, looking at the screen edges, and returning from the video. Camera quality, head movements, reflections and lighting can still affect accuracy.
+
 ## Description
+
+The following project report describes the original WebGazer prototype and its evaluation.
 
 Eye-OS is a mock operating system that leverages eye-gazing as a primary interaction method. This proof of concept focuses on video playing as a high-level goal, and explores ways in which video playing’s sub-tasks can be optimized for this new interaction. The three main aspects to the mock-up are a file manager, a video player, and a calibrator. These components enhance the experience of using eye-gazing and, although built within the context of a video player, can be applied to more general eye-gaze-input systems as well.
 

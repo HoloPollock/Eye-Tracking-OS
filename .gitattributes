@@ -1,0 +1,2 @@
+vendor/mediapipe/* linguist-vendored -diff
+vendor/mediapipe/README.md diff

@@ -1,25 +1,25 @@
 @font-face
 {
     font-family: "title";
-    src: url(/Eye-Tracking-OS/Fonts/title.ttf); /*for github testing*/
+    src: url(./Fonts/title.ttf);
 }
 
 @font-face
 {
     font-family: "ui";
-    src: url(/Eye-Tracking-OS/Fonts/ui.ttf); /*for github testing*/
+    src: url(./Fonts/ui.ttf);
 }
 
 @font-face
 {
     font-family: "body";
-    src: url(/Eye-Tracking-OS/Fonts/body.ttf); /*for github testing*/
+    src: url(./Fonts/body.ttf);
 }
 
 @font-face
 {
     font-family: "body";
-    src: url(/Eye-Tracking-OS/Fonts/body-italic.ttf); /*for github testing*/
+    src: url(./Fonts/body-italic.ttf);
     font-style: italic;
 }
 
@@ -36,28 +36,37 @@ body
     transition: background-color 1.8s linear;
 }
 
-#webgazerGazeDot
+#camera, #face-box
 {
-    display: none !important;
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scaleX(-1);
+    pointer-events: none;
 }
 
-#webgazerVideoFeed, #webgazerFaceOverlay
+#camera
 {
-    top: calc(50% - 120px) !important;
-    left: calc(50% - 160px) !important;
-    display: none !important;
+    width: 320px;
+    height: 240px;
 }
 
-#webgazerFaceFeedbackBox
+#face-box
 {
-    top: calc(50% - 79.2px) !important;
-    left: calc(50% - 79.2px) !important;
-    display: none !important;
+    width: 158px;
+    height: 158px;
+    border: solid red;
 }
 
-#webgazerVideoFeed.show, #webgazerFaceOverlay.show, #webgazerFaceFeedbackBox.show
+#eyeCursor
 {
-    display: block !important;
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 9999;
+    pointer-events: none;
+    border-radius: 100%;
+    box-shadow: inset 0 0 10px 0 rgba(255, 255, 255, 0.8);
 }
 
 #brightness
@@ -86,7 +95,7 @@ body
     color: var(--foreground);
 }
 
-.target:hover .border
+:where(html:not(.gaze)) .target:hover .border, .target.hover .border
 {
     transition: all 0.3s ease;
     width: 50px;
@@ -104,7 +113,7 @@ body
     font-size: 0.9rem;
 }
 
-.border:hover div
+:where(html:not(.gaze)) .border:hover div, .target.hover .border div
 {
     opacity: 0.7;
 }
@@ -270,7 +279,7 @@ div.border.transition
     display: inline-block;
 }
 
-.film:hover
+:where(html:not(.gaze)) .film:hover, .film.hover
 {
     z-index: 99;
     width: auto;
@@ -278,20 +287,20 @@ div.border.transition
     min-width: 400px;
 }
 
-.film:hover img
+:where(html:not(.gaze)) .film:hover img, .film.hover img
 {
     transform: scale(1.02);
     z-index: 100;
     position: relative;
 }
 
-.film:hover .text
+:where(html:not(.gaze)) .film:hover .text, .film.hover .text
 {
     opacity: 1;
     visibility: visible;
 }
 
-.film:hover .sub-text
+:where(html:not(.gaze)) .film:hover .sub-text, .film.hover .sub-text
 {
     opacity: 0;
     animation: text-in 0.6s ease;
@@ -421,7 +430,7 @@ div.border.transition
     user-select: none;
 }
 
-.setting-option:hover
+:where(html:not(.gaze)) .setting-option:hover, .setting-option.hover
 {
     box-shadow: 0px 5px 17px 2px rgba(0, 0, 0, 0.25), 0px 2px 5px 0px rgba(0, 0, 0, 0.4);
     transform: scale(1.1);
@@ -435,7 +444,7 @@ div.border.transition
     transition: all 0.3s ease;
 }
 
-.setting-option:hover .material-icons
+:where(html:not(.gaze)) .setting-option:hover .material-icons, .setting-option.hover .material-icons
 {
     color: var(--border) !important;
 }
@@ -452,7 +461,7 @@ div.border.transition
 
 #calibrator
 {
-    position: absolute;
+    position: fixed;
     z-index: 1000;
     top: 0;
     left: 0;
@@ -476,6 +485,7 @@ div.border.transition
 
 .cali-bttn
 {
+    z-index: 1; /* Keep the center dot above the camera preview. */
     width: 30px;
     height: 30px;
     background-color: var(--background);
@@ -553,7 +563,7 @@ div.border.transition
     transition: all 0.3s ease;
 }
 
-.app:hover
+:where(html:not(.gaze)) .app:hover, .app.hover
 {
     background: var(--border);
 }
@@ -574,7 +584,7 @@ div.border.transition
     display: inline-block;
 }
 
-.app:hover .app-letter
+:where(html:not(.gaze)) .app:hover .app-letter, .app.hover .app-letter
 {
     transform: translateY(-90px); 
     opacity: 1;

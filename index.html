@@ -11,6 +11,7 @@
         <meta name="author" content="Jack Guinane" />
         <link id="favicon" rel="shortcut icon" type="image/png" href="./favicon.png">
         <script type="text/javascript" src="script.js"></script>
+        <script type="module" src="./main.js"></script>
     </head>
 
     <body>
@@ -40,10 +41,10 @@
                     text-align: center;
                 }
             </style>
-            <div class="target top" onclick="gotoPage('/settings.html?=drama')">
+            <div class="target top" onclick="location.href='./settings.html?=drama'">
                 <div style="top:0px;width: 100%;height: 20px !important;" class="static-border-right"></div>
             </div>
-            <div class="target bottom" onclick="gotoPage('/apps.html', 'bottom')">
+            <div class="target bottom" onclick="location.href='./apps.html'">
                 <div style="top:calc(100% - 20px);width: 100%;height: 20px !important;" class="static-border-right"></div>
             </div>
             <div class="target right">
@@ -57,7 +58,7 @@
            <div style="width: 550px; margin: 0px auto; text-align: center; padding-top: 150px;">
                 <h1 style="color:var(--foreground-color);font-family: 'title'; font-size: 3rem;">Welcome</h1>
                 <p style="color:var(--foreground-color);font-family: 'body'; font-size: 1.2rem;">
-                    This project is a concept interface. It uses Webgazer.js to track where you are looking. Navigate between pages by looking at the boarders. To make a selection press SPACEBAR. 
+                    This project is a concept interface. It uses MediaPipe to track where you are looking. Navigate between pages by looking at the boarders. To make a selection press SPACEBAR.
                 
                     <br><br>
                     
@@ -66,8 +67,8 @@
                    <br><br>
                 </p>
                 <div style="margin:80px 0 0 0;">
-                    <a href="https://beanjuice.ca/apps.html" style="text-decoration:none;background: var(--foreground-color); color:var(--background);font-family:'ui';font-size: 1.2rem;margin:10px; padding:10px 30px; border-radius: 800px; border: 2px solid var(--foreground-color);text-transform: uppercase;">Full demo</a>
-                    <a href="https://guinane.xyz/Eye-Tracking-OS/apps.html" style="text-decoration:none;color:var(--foreground-color);font-family:'ui';font-size: 1.2rem;margin:10px; padding:10px 30px; border-radius: 800px; border: 2px solid;text-transform: uppercase;">Use mouse</a>
+                    <a href="./apps.html?gaze" style="text-decoration:none;background: var(--foreground-color); color:var(--background);font-family:'ui';font-size: 1.2rem;margin:10px; padding:10px 30px; border-radius: 800px; border: 2px solid var(--foreground-color);text-transform: uppercase;">Full demo</a>
+                    <a href="./apps.html" style="text-decoration:none;color:var(--foreground-color);font-family:'ui';font-size: 1.2rem;margin:10px; padding:10px 30px; border-radius: 800px; border: 2px solid;text-transform: uppercase;">Use mouse</a>
                 </div>
            </div>
 
