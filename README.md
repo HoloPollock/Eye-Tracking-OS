@@ -31,9 +31,11 @@ Run `node tests/gaze.test.mjs` with Node 22.7+ to test calibration, filtering an
 
 ### Test a change on Vercel
 
-Run `node tests/gaze.test.mjs` locally, then push to `improve-gaze-tracking`. Goodbyte’s `eye-os-preview` project builds this branch directly from GitHub. In Vercel, check that the latest **Ready** deployment lists your commit before testing. Open the preview in its own browser tab so the browser can ask for camera access.
+1. Run `node tests/gaze.test.mjs` locally, then push your commit to `improve-gaze-tracking` on GitHub.
+2. Check [Goodbyte’s Eye-OS deployments](https://vercel.com/goodbyte/eye-os/deployments) for your commit. Once its preview is **Ready**, open the [branch preview](https://eye-os-git-improve-gaze-tracking-goodbyte.vercel.app/) in its own tab. Sign in to Vercel if prompted.
+3. Choose **Full demo**, allow camera access, and calibrate. Refresh the tab after each new deployment to load the latest code.
 
-The original WebGazer demo runs in a separate project, `eye-os`. Pushing to the test branch leaves that demo unchanged.
+The [production demo](https://eye-os-goodbyte.vercel.app/) still uses WebGazer. Pushes to the test branch update only the preview.
 
 ## Description
 
