@@ -29,6 +29,12 @@ The tracker runs [MediaPipe Face Landmarker](vendor/mediapipe/README.md) in a br
 
 Run `node tests/gaze.test.mjs` with Node 22.7+ to test calibration, filtering and targeting. For a live check, try moving between neighboring posters, blinking, looking at the screen edges, and returning from the video. Camera quality, head movements, reflections and lighting can still affect accuracy.
 
+### Test a change on Vercel
+
+Run `node tests/gaze.test.mjs` locally, then push to `improve-gaze-tracking`. Goodbyte’s `eye-os-preview` project builds this branch directly from GitHub. In Vercel, check that the latest **Ready** deployment lists your commit before testing. Open the preview in its own browser tab so the browser can ask for camera access.
+
+The original WebGazer demo runs in a separate project, `eye-os`. Pushing to the test branch leaves that demo unchanged.
+
 ## Description
 
 The following project report describes the original WebGazer prototype and its evaluation.
