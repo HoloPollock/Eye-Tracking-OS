@@ -1,15 +1,41 @@
-import { features, train } from './gaze-model.js';
+import { features } from './gaze-model.js';
 import { GazeSelection, MAX_GAP } from './gazelistener.js';
+import { TrackingCheck } from './tracking-check.js';
 
-const grid = document.getElementById('calibrator');
-const video = document.createElement('video');
-video.id = 'camera';
-video.muted = true;
-video.playsInline = true;
-const box = document.createElement('div');
-box.id = 'face-box';
-grid.append(video, box);
+const dialog = document.createElement('dialog');
+dialog.id = 'tracking-check';
+dialog.setAttribute('aria-labelledby', 'check-title');
+dialog.innerHTML = `
+    <section class="check-panel">
+        <h1 id="check-title">Tracking check</h1>
+        <p class="check-guide"></p>
+        <div class="camera-wrap">
+            <video muted playsinline id="camera"></video>
+            <div id="face-box"></div>
+        </div>
+        <p class="check-status" role="status"></p>
+        <div class="check-actions">
+            <button class="check-next" type="button"></button>
+            <button class="check-try" type="button" hidden>Try tracking</button>
+            <button class="check-mouse" type="button">Use mouse</button>
+        </div>
+        <small>Camera images stay on this device.</small>
+    </section>
+    <div class="check-dot" aria-hidden="true"></div>
+    <div class="check-foot">
+        <span class="check-step" role="status"></span>
+        <button class="check-exit" type="button">Exit check</button>
+    </div>`;
+document.body.append(dialog);
 
+const video = dialog.querySelector('video');
+const title = dialog.querySelector('h1');
+const guide = dialog.querySelector('.check-guide');
+const status = dialog.querySelector('.check-status');
+const next = dialog.querySelector('.check-next');
+const tryTracking = dialog.querySelector('.check-try');
+const dot = dialog.querySelector('.check-dot');
+const step = dialog.querySelector('.check-step');
 const cursor = document.createElement('div');
 cursor.id = 'eyeCursor';
 document.body.append(cursor);
@@ -17,95 +43,151 @@ const selection = new GazeSelection(document.getElementById('content'), cursor);
 
 let worker = null;
 let predict = null;
-let recent = [];
-const dots = new Map();
-const buttons = grid.querySelectorAll('.cali-bttn');
+let check = null;
+let state = 'off';
+let lastFrame;
+let watchdog;
+let lastCentered;
+let pointSince;
+let partialFit;
 
-function markDot(dot, state) {
-    dot.classList.toggle('accepted', state === 'accepted');
-    dot.classList.toggle('retry', state === 'retry');
-    dot.title = state === 'accepted' ? 'Saved. Press C when all dots are green.'
-        : 'Wait for the green square, look at this dot, then click it.';
-}
-
-function reset() {
-    recent = [];
-    selection.reset();
+function panel(mode, heading, instructions, action) {
+    check = null;
+    state = mode;
+    partialFit = null;
+    lastCentered = -Infinity;
+    tryTracking.hidden = true;
+    dialog.dataset.state = mode;
+    dialog.classList.remove('ready');
+    title.textContent = heading;
+    guide.textContent = instructions;
+    next.disabled = mode === 'ready' || mode === 'retry' || mode === 'loading';
+    next.textContent = action;
+    status.textContent = '';
+    if (!dialog.open) dialog.showModal();
+    dialog.focus();
 }
 
 function stop(error) {
+    clearInterval(watchdog);
     worker?.terminate();
     worker = null;
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
+    check = null;
     predict = null;
-    dots.clear();
-    grid.classList.remove('show');
-    reset();
-    if (error) console.warn('Eye tracking unavailable. Mouse controls are still enabled.', error);
-}
-
-function calibrate() {
-    reset();
-    dots.clear();
-    for (const dot of buttons) markDot(dot, null);
-    box.style.borderColor = 'red';
-    grid.classList.add('show');
-}
-
-// Use a short window ending at the click, before the user looks at the next
-// dot. Clicking a dot again replaces its samples. Only dot clicks train gaze.
-grid.addEventListener('click', event => {
-    if (!grid.classList.contains('show') || !event.target.matches('.cali-bttn')) return;
-    const samples = recent.filter(p => performance.now() - p.time < MAX_GAP);
-    if (!samples.length) {
-        // A blink on a second click must not discard a good sample.
-        if (!dots.has(event.target)) markDot(event.target, 'retry');
+    partialFit = null;
+    selection.reset();
+    state = 'off';
+    dialog.dataset.state = state;
+    if (!error) {
+        dialog.close();
         return;
     }
-    const rect = event.target.getBoundingClientRect();
-    const x = (rect.left + rect.width / 2) / innerWidth;
-    const y = (rect.top + rect.height / 2) / innerHeight;
-    dots.set(event.target, samples.map(({ f }) => ({ f, x, y })));
-    markDot(event.target, 'accepted');
-    recent = [];
+    const message = error.name === 'NotAllowedError'
+        ? 'Allow camera access for this site in your browser, then try again.'
+        : error.name === 'NotFoundError'
+        ? 'Connect a camera or choose Use mouse to continue.'
+        : 'Check that your camera is available and try again in a recent desktop browser.';
+    panel('error', 'Tracking unavailable', message, 'Try again');
+}
+
+function prepare() {
+    selection.reset();
+    panel('ready', 'Tracking check',
+        'Center your face in the square. Keep your head still and follow the dot with your eyes. No clicks needed.',
+        'Start check');
+    status.textContent = 'Looking for your eyes…';
+}
+
+function showPoint(paused = false) {
+    const [x, y] = check.point;
+    step.parentElement.classList.toggle('top-edge', y > .8 && x === .5);
+    dot.style.left = (x * 100) + '%';
+    dot.style.top = (y * 100) + '%';
+    dot.style.setProperty('--fill', (check.progress * 360) + 'deg');
+    dialog.classList.toggle('paused', paused);
+    const msg = paused ? 'Paused · Center your face to resume'
+        : (check.testing ? 'Checking your gaze' : 'Follow the dot') +
+            ' · ' + (check.index + 1) + ' of ' + check.count;
+    if (step.textContent !== msg) step.textContent = msg;
+}
+
+function beginCheck(extended) {
+    partialFit = null;
+    check = new TrackingCheck(innerWidth, innerHeight, extended);
+    pointSince = performance.now();
+    state = 'running';
+    dialog.dataset.state = state;
+    dialog.focus();
+    showPoint();
+}
+
+function resume() {
+    check = null;
+    partialFit = null;
+    state = 'active';
+    dialog.dataset.state = state;
+    dialog.close();
+    selection.reset();
+}
+
+function complete(result) {
+    if (result.status === 'passed') {
+        predict = result.predict;
+        panel('passed', 'Tracking works', 'You reached all three test dots. Look at an item until it lights up, then press Space to select it.', 'Continue');
+    } else if (result.hits === 2) {
+        panel('retry', 'Tracking is close', 'You reached 2 of 3 test dots. Retry with nine points for a better fit, or try tracking now.', 'Retry check');
+        partialFit = result.predict;
+        tryTracking.hidden = false;
+    } else {
+        const problem = result.status === 'no-fit' ? 'We couldn’t measure enough eye movement.'
+            : 'You reached ' + result.hits + ' of 3 test dots.';
+        panel('retry', 'Let’s try again', problem + ' Keep your face well lit and follow each dot until it moves. Retry with nine points.', 'Retry check');
+    }
+}
+
+next.addEventListener('click', () => {
+    if (state === 'ready' || state === 'retry') beginCheck(state === 'retry');
+    else if (state === 'passed') resume();
+    else if (state === 'error') start();
 });
-
-function finishCalibration() {
-    // A second C with no clicks cancels recalibration if a previous fit exists.
-    const model = train([...dots.values()].flat());
-    if (!model && (!predict || dots.size)) {
-        // Keep the camera open and retain partial progress. A complete grid
-        // with no usable fit (e.g. stationary eyes) needs a fresh pass.
-        if (dots.size === buttons.length) dots.clear();
-        for (const dot of buttons) {
-            if (!dots.has(dot)) markDot(dot, 'retry');
-        }
-        recent = [];
-        return;
-    }
-    predict = model || predict;
-    dots.clear();
-    grid.classList.remove('show');
-    reset();
-}
+tryTracking.addEventListener('click', () => {
+    predict = partialFit;
+    resume();
+});
+dialog.querySelector('.check-mouse').addEventListener('click', () => stop());
+dialog.querySelector('.check-exit').addEventListener('click', () => predict ? resume() : stop());
+dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    stop();
+});
 
 function onFrame({ face, time }) {
     if (document.hidden || performance.now() - time > MAX_GAP) return;
-    const f = features(face, video.videoWidth, video.videoHeight);
-    if (grid.classList.contains('show')) {
-        // The preview letterboxes non-4:3 cameras. Compare in preview pixels.
-        const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+    lastFrame = performance.now();
+    const { videoWidth: width, videoHeight: height } = video;
+    const f = features(face, width, height);
+    if (dialog.open) {
+        if (!['ready', 'running', 'retry'].includes(state)) return;
+        const scale = Math.min(320 / width, 240 / height);
         const centered = f && [face[468], face[473]].every(p => p &&
-            Math.abs(p.x - 0.5) * video.videoWidth * scale < box.clientWidth / 2 &&
-            Math.abs(p.y - 0.5) * video.videoHeight * scale < box.clientHeight / 2);
-        box.style.borderColor = centered ? 'green' : 'red';
-        if (!centered) {
-            recent = [];
-            return;
+            Math.abs(p.x - .5) * width * scale < 79 && Math.abs(p.y - .5) * height * scale < 79);
+        if (check) {
+            const index = check.index;
+            const result = check.update(centered ? f : null, time);
+            if (index !== check.index) pointSince = lastFrame;
+            if (result) complete(result);
+            else showPoint(!centered);
+        } else {
+            // Let a brief blink pass without swallowing the user's click.
+            if (centered) lastCentered = lastFrame;
+            const ready = lastFrame - lastCentered < 350;
+            next.disabled = !ready;
+            dialog.classList.toggle('ready', ready);
+            const msg = ready ? 'Eyes detected' : face ? 'Center your eyes inside the square' : 'Looking for your face…';
+            if (status.textContent !== msg) status.textContent = msg;
         }
-        recent.push({ f, time });
-        if (recent.length > 7) recent.shift();
         return;
     }
 
@@ -120,6 +202,7 @@ function onFrame({ face, time }) {
 
 async function start() {
     let session;
+    panel('loading', 'Tracking check', 'Allow camera access in your browser to get started.', 'Starting…');
     try {
         session = new Worker(new URL('./tracker-worker.js', import.meta.url), { type: 'module' });
         worker = session;
@@ -148,7 +231,17 @@ async function start() {
         video.srcObject = stream;
         await video.play();
         if (worker !== session) return;
-        calibrate();
+        prepare();
+        lastFrame = performance.now();
+        watchdog = setInterval(() => {
+            if (document.hidden) return;
+            const age = performance.now() - lastFrame;
+            if (age > 15000) stop(new Error('Tracker stopped responding'));
+            else if (check && performance.now() - pointSince > 10000) {
+                prepare();
+                guide.textContent = 'The camera lost track of your eyes. Center your face in the square and check your lighting, then start again.';
+            } else if (age > 1000 && check) showPoint(true);
+        }, 1000);
 
         // Wait for a fresh camera frame as well as the previous result.
         async function capture(time) {
@@ -174,21 +267,37 @@ async function start() {
 
 document.addEventListener('keydown', event => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.code === 'Space' && worker) event.preventDefault();
+    if (event.code === 'Space' && (worker || dialog.open)) event.preventDefault();
     if (event.repeat) return;
-    if (event.key === 'Escape') stop();
-    if (event.key.toLowerCase() === 'c') {
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        stop();
+    } else if (event.key.toLowerCase() === 'c') {
+        if (dialog.open) {
+            if (predict) resume();
+            return;
+        }
         const demo = document.querySelector('a[href="./apps.html?gaze"]');
         if (demo) demo.click();
         else if (!worker) start();
-        else if (grid.classList.contains('show')) finishCalibration();
-        else if (predict) calibrate();
+        else if (predict) prepare();
+    } else if (event.code === 'Space') {
+        if (!dialog.open) selection.confirm();
+        else if (event.target.matches('button')) event.target.click();
+        else if (!check) next.click();
     }
-    if (event.code === 'Space' && worker && !grid.classList.contains('show')) selection.confirm();
 });
 
 window.addEventListener('pagehide', () => stop());
-window.addEventListener('resize', reset);
-window.addEventListener('scroll', reset);
-document.addEventListener('visibilitychange', reset);
+window.addEventListener('resize', () => {
+    if (check) prepare();
+    selection.reset();
+});
+window.addEventListener('scroll', () => selection.reset());
+document.addEventListener('visibilitychange', () => {
+    check?.restartPoint();
+    pointSince = performance.now();
+    lastFrame = performance.now();
+    selection.reset();
+});
 if (new URLSearchParams(location.search).has('gaze')) start();

@@ -21,19 +21,35 @@
 
 Serve this directory over HTTPS or run `python3 -m http.server 3000 --bind 127.0.0.1` and open [localhost:3000](http://localhost:3000/) in a recent desktop browser. Use a wide window for the original fixed-position layout. No build step is needed.
 
-- **Full demo** asks for camera access. Wait for the square to turn green. Keep your head comfortably still, look at each of the nine dots for a moment and click it while looking at it. A green ring means the click registered. Retry any dashed red dots, then press **C** to finish. If the tracker cannot fit a calibration, the grid stays open and marks the dots to retry.
-- Look at a control until it highlights, then press **Space** to activate it. A glance alone never activates a control. Press **C** again to recalibrate after moving the camera or changing your posture.
-- **Escape** releases the camera and forgets the calibration. **Use mouse** skips the camera entirely. You can also use the mouse if camera access is unavailable.
+- **Full demo** asks for camera access. Center your face in the square. When you see **Eyes detected**, choose **Start check** or press **Space**. Keep your head still and follow the dot with your eyes. It moves on its own.
+- The first five positions calibrate the tracker. Three new positions check whether it can follow you. Choose **Continue** after a pass. With two hits, you can **Try tracking** or retry. A retry uses nine calibration points and the same three checks.
+- Look at a control until it highlights, then press **Space** to activate it. Press **C** to check again if the camera or your posture changes. Press **C** during a recheck to return to the previous fit.
+- **Escape** releases the camera and forgets the calibration. Choose **Use mouse** at any time to leave setup. If the camera is unavailable, the site works with the mouse.
 
-The tracker runs [MediaPipe Face Landmarker](vendor/mediapipe/README.md) in a browser worker with one frame in flight. The camera frames and calibration stay in memory on your device. Each eye is calibrated separately from recent frames at each dot. The more reliable eye contributes more to the result. A short median filter and speed-dependent smoothing reduce jitter. The cursor and hit test share the same center, and a control must remain the best match for 100 ms before it highlights.
+### How the tracker works
 
-Run `node tests/gaze.test.mjs` with Node 22.7+ to test calibration, filtering and targeting. For a live check, try moving between neighboring posters, blinking, looking at the screen edges, and returning from the video. Camera quality, head movements, reflections and lighting can still affect accuracy.
+[MediaPipe Face Landmarker](vendor/mediapipe/README.md) runs in a browser worker with one frame in flight. Camera frames and the personal calibration stay in memory on your device. The model measures both irises and eyelids relative to the eye corners, compensates for head rotation, then fits a regularized polynomial for each screen axis. Setup waits for the eyes to settle before sampling. The final three checks never enter the fit. A short median filter and speed-dependent smoothing reduce jitter. The cursor and hit test share a center, and a control must remain the best match for 100 ms before it highlights.
+
+Use Node 22.7+ to run `node --test tests/*.test.mjs`. The tests exercise simulated landmarks, off-grid predictions, lost frames, calibration and verification, filtering and targeting. For a live check, try blinking and moving between neighboring posters. Head tilt, reflections, low light and camera placement can still affect accuracy.
+
+### Replay results
+
+Six candidate models were compared with the same five calibration positions and temporal filter. We used 16 [Eye of the Typer](https://webgazer.cs.brown.edu/data/) webcam sessions for development, eight for model selection and eight for the final comparison. Selection gave equal weight to mean error as a fraction of screen diagonal on two tasks, with missing predictions charged half a diagonal. The pose-aware regression model scored 9.00% on the selection set. The runner-up scored 9.06%.
+
+Mean pixel error on the eight final sessions, using the previous preview at [7dcd4fd](https://github.com/HoloPollock/Eye-Tracking-OS/commit/7dcd4fdb4e2958a4a07c1cfb3054095593913967) for comparison, was as follows.
+
+| Task | Previous, nine points | Previous, five points | Current, five points |
+| --- | ---: | ---: | ---: |
+| Looking at dots in a later recording | 269 px | 288 px | 150 px |
+| Pointing task, compared with a Tobii tracker | 305 px | 354 px | 214 px |
+
+These recordings used click-timed calibration samples. They measure gaze estimates under replay and leave live hands-free setup success, responsiveness and actual poster selection to be tested on your device. The eight people were held out for this comparison, though previous project experiments had included their dot recordings.
 
 ### Test a change on Vercel
 
-1. Run `node tests/gaze.test.mjs` locally, then push your commit to `improve-gaze-tracking` on GitHub.
+1. Run `node --test tests/*.test.mjs` locally, then push your commit to `improve-gaze-tracking` on GitHub.
 2. Check [Goodbyte’s Eye-OS deployments](https://vercel.com/goodbyte/eye-os/deployments) for your commit. Once its preview is **Ready**, open the [branch preview](https://eye-os-git-improve-gaze-tracking-goodbyte.vercel.app/) in its own tab. Sign in to Vercel if prompted.
-3. Choose **Full demo**, allow camera access, and calibrate. Refresh the tab after each new deployment to load the latest code.
+3. Choose **Full demo**, allow camera access, and follow the tracking check. Refresh the tab after each new deployment to load the latest code.
 
 The [production demo](https://eye-os-goodbyte.vercel.app/) still uses WebGazer. Pushes to the test branch update only the preview.
 

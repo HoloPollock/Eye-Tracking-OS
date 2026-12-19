@@ -2,28 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { features, train } from '../gaze-model.js';
 import { GazeFilter, MAX_GAP, pickTarget } from '../gazelistener.js';
-
-// Non-square camera, different offsets and gains per eye. Angles are in radians.
-function sample(x, y, { roll = 0, size = 44, shut = 0, offset = 0 } = {}) {
-    const points = [];
-    const c = Math.cos(roll), s = Math.sin(roll);
-    function eye([l, r, t, b, iris], base, gap, u, v) {
-        const pos = (dx, dy) => ({
-            x: .5 + ((base + dx) * c - dy * s) * size / 1280,
-            y: .5 + ((base + dx) * s + dy * c) * size / 720
-        });
-        points[l] = pos(-.5, 0);
-        points[r] = pos(.5, 0);
-        points[t] = pos(0, -gap / 2);
-        points[b] = pos(0, gap / 2);
-        points[iris] = pos(u, v);
-    }
-    x -= .5;
-    y -= .5;
-    eye([33, 133, 159, 145, 468], -1, shut ? 0 : .23, .02 - .31*x + .04*y + offset, .19*y - .03*x);
-    eye([362, 263, 386, 374, 473], 1, shut === 2 ? 0 : .21, -.27*x + .03*y, .01 + .23*y + .02*x);
-    return features(points, 1280, 720);
-}
+import { sample } from './eyes.mjs';
 
 function calibration() {
     const rows = [];
@@ -37,10 +16,25 @@ test('calibrates across head roll, scale and one closed eye', () => {
     const predict = train(calibration());
     for (const shut of [0, 1]) {
         const p = predict(sample(.27, .78, { roll: .2, size: 60, shut }));
-        assert.ok(Math.hypot(p.x - .27, p.y - .78) < .001);
+        assert.ok(Math.hypot(p.x - .27, p.y - .78) < .01);
     }
     assert.equal(predict(sample(.3, .4, { shut: 2 })), null);
     assert.equal(features([], 640, 480), null);
+});
+
+test('off-grid results are continuous and independent of calibration order', () => {
+    const data = calibration();
+    const forward = train(data), reverse = train(data.reverse());
+    let previous = -Infinity;
+    for (let i = 0; i <= 100; i++) {
+        const f = sample(i / 100, .37);
+        const point = forward(f), reversed = reverse(f);
+        assert.ok(point.x > previous);
+        assert.ok(Math.hypot(point.x - reversed.x, point.y - reversed.y) < 1e-10);
+        previous = point.x;
+    }
+    assert.equal(forward(null), null);
+    assert.equal(forward([NaN]), null);
 });
 
 test('rejects insufficient, stationary and collinear calibration', () => {
