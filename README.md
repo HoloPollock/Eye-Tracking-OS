@@ -37,6 +37,8 @@ Run `node tests/gaze.test.mjs` with Node 22.7+ to test calibration, filtering an
 
 The [production demo](https://eye-os-goodbyte.vercel.app/) still uses WebGazer. Pushes to the test branch update only the preview.
 
+To compare tracking between builds, use the same camera position, lighting and window size. Test one build at a time and calibrate each one. Alternate between two adjacent posters ten times, pausing on each for a second. Count how often the wrong poster highlights or the highlight jumps while you hold your gaze. Record the commit and browser with the count so you can repeat the check after the next push.
+
 ## Description
 
 The following project report describes the original WebGazer prototype and its evaluation.
