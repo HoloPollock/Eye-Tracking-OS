@@ -21,7 +21,7 @@
 
 Serve this directory over HTTPS or run `python3 -m http.server 3000 --bind 127.0.0.1` and open [localhost:3000](http://localhost:3000/) in a recent desktop browser. Use a wide window for the original fixed-position layout. No build step is needed.
 
-- **Full demo** asks for camera access. Wait for the square to turn green. Keep your head comfortably still, look at each of the nine dots for a moment and click it while looking at it. Press **C** to finish.
+- **Full demo** asks for camera access. Wait for the square to turn green. Keep your head comfortably still, look at each of the nine dots for a moment and click it while looking at it. A green ring means the click registered. Retry any dashed red dots, then press **C** to finish. If the tracker cannot fit a calibration, the grid stays open and marks the dots to retry.
 - Look at a control until it highlights, then press **Space** to activate it. A glance alone never activates a control. Press **C** again to recalibrate after moving the camera or changing your posture.
 - **Escape** releases the camera and forgets the calibration. **Use mouse** skips the camera entirely. You can also use the mouse if camera access is unavailable.
 

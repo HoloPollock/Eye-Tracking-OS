@@ -503,6 +503,18 @@ div.border.transition
     animation: pulse 1s infinite;
 }
 
+.cali-bttn.accepted
+{
+    animation: none;
+    border-color: green;
+    box-shadow: inset 0 0 0 5px green;
+}
+
+.cali-bttn.retry
+{
+    border: 2px dashed #b71c1c;
+}
+
 #eyebutton
 {
     height: 167px;

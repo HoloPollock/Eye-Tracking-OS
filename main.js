@@ -19,6 +19,14 @@ let worker = null;
 let predict = null;
 let recent = [];
 const dots = new Map();
+const buttons = grid.querySelectorAll('.cali-bttn');
+
+function markDot(dot, state) {
+    dot.classList.toggle('accepted', state === 'accepted');
+    dot.classList.toggle('retry', state === 'retry');
+    dot.title = state === 'accepted' ? 'Saved. Press C when all dots are green.'
+        : 'Wait for the green square, look at this dot, then click it.';
+}
 
 function reset() {
     recent = [];
@@ -40,6 +48,7 @@ function stop(error) {
 function calibrate() {
     reset();
     dots.clear();
+    for (const dot of buttons) markDot(dot, null);
     box.style.borderColor = 'red';
     grid.classList.add('show');
 }
@@ -49,22 +58,36 @@ function calibrate() {
 grid.addEventListener('click', event => {
     if (!grid.classList.contains('show') || !event.target.matches('.cali-bttn')) return;
     const samples = recent.filter(p => performance.now() - p.time < MAX_GAP);
-    if (!samples.length) return;
+    if (!samples.length) {
+        // A blink on a second click must not discard a good sample.
+        if (!dots.has(event.target)) markDot(event.target, 'retry');
+        return;
+    }
     const rect = event.target.getBoundingClientRect();
     const x = (rect.left + rect.width / 2) / innerWidth;
     const y = (rect.top + rect.height / 2) / innerHeight;
     dots.set(event.target, samples.map(({ f }) => ({ f, x, y })));
+    markDot(event.target, 'accepted');
     recent = [];
 });
 
 function finishCalibration() {
-    // A cancelled or degenerate pass shouldn't destroy a working calibration.
+    // A second C with no clicks cancels recalibration if a previous fit exists.
     const model = train([...dots.values()].flat());
+    if (!model && (!predict || dots.size)) {
+        // Keep the camera open and retain partial progress. A complete grid
+        // with no usable fit (e.g. stationary eyes) needs a fresh pass.
+        if (dots.size === buttons.length) dots.clear();
+        for (const dot of buttons) {
+            if (!dots.has(dot)) markDot(dot, 'retry');
+        }
+        recent = [];
+        return;
+    }
     predict = model || predict;
     dots.clear();
     grid.classList.remove('show');
     reset();
-    if (!predict) stop();
 }
 
 function onFrame({ face, time }) {
