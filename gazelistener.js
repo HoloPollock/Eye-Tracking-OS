@@ -21,14 +21,28 @@ export class GazeFilter {
         this.time = time;
         this.history.push(point);
         if (this.history.length > 3) this.history.shift();
-        if (this.history.length < 3) return this.point;
+        if (this.history.length < 2) return this.point;
 
-        // A single bad frame cannot pull the cursor across the screen. Dampen
-        // small movements much more than sustained jumps between controls.
-        const dx = median(this.history.map(p => p.x)) - this.point.x;
-        const dy = median(this.history.map(p => p.y)) - this.point.y;
+        // Two consecutive measurements must agree on a move. A single
+        // spike, even at the edge of the screen, never starts a jump.
+        const prev = this.history.at(-2);
+        const separation = Math.hypot(point.x - prev.x, point.y - prev.y);
+        const mx = (point.x + prev.x) / 2 - this.point.x;
+        const my = (point.y + prev.y) / 2 - this.point.y;
+        const move = Math.hypot(mx, my);
+        const coherent = move > 105 && separation < move * .6;
+        if (!coherent && this.history.length < 3) return this.point;
+
+        // Follow a settled change immediately. Near a fixation, suppress
+        // measurement noise and use a time constant independent of frame rate.
+        const dx = coherent ? mx : median(this.history.map(p => p.x)) - this.point.x;
+        const dy = coherent ? my : median(this.history.map(p => p.y)) - this.point.y;
         const distance = Math.hypot(dx, dy);
-        const tau = 25 + 110 / (1 + (distance / 85) ** 2);
+        // Smaller shifts need a third sample. Speed up only when the full
+        // window lies ahead of the cursor in the direction of the shift.
+        const sustained = separation < distance && distance > 12 && this.history.length === 3 && this.history.every(p =>
+            (p.x - this.point.x) * dx + (p.y - this.point.y) * dy > .4 * distance ** 2);
+        const tau = coherent ? 14 : sustained ? 40 : 35 + 230 / (1 + (distance / 135) ** 2);
         const alpha = 1 - Math.exp(-dt / tau);
         this.point = { x: this.point.x + alpha * dx, y: this.point.y + alpha * dy };
         return this.point;

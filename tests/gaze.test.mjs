@@ -82,3 +82,15 @@ test('picks a single nearby target, resists boundary jitter and preserves video 
     assert.equal(pick(300, [a, b]), null);
     assert.equal(pick(300, [a, player]), player);
 });
+
+test('the filter follows a sustained shift quickly at 30 fps', () => {
+    for (const [step, frames] of [[100, 5], [250, 2]]) {
+        const filter = new GazeFilter();
+        for (let i = 0; i < 15; i++) filter.update({ x: 100, y: 110 }, i * 1000 / 30);
+        for (let i = 15; i < 15 + frames; i++) {
+            filter.update({ x: 100 + step, y: 110 }, i * 1000 / 30);
+        }
+        assert.ok(filter.point.x >= 100 + .9 * step);
+        assert.equal(filter.point.y, 110);
+    }
+});

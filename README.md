@@ -22,23 +22,36 @@
 Serve this directory over HTTPS or run `python3 -m http.server 3000 --bind 127.0.0.1` and open [localhost:3000](http://localhost:3000/) in a recent desktop browser. Use a wide window for the original fixed-position layout. No build step is needed.
 
 - **Full demo** asks for camera access. Center your face in the square. When you see **Eyes detected**, choose **Start check** or press **Space**. Keep your head still and follow the dot with your eyes. It moves on its own.
-- The first five positions calibrate the tracker. Three new positions check whether it can follow you. Choose **Continue** after a pass. With two hits, you can **Try tracking** or retry. A retry uses nine calibration points and the same three checks.
-- Look at a control until it highlights, then press **Space** to activate it. Press **C** to check again if the camera or your posture changes. Press **C** during a recheck to return to the previous fit.
+- The first five positions calibrate the tracker. Three new positions check whether it can follow you. Choose **Continue** after a pass. If tracking is approximate, you may be able to **Try tracking** or retry. A retry uses nine calibration points and the same three checks.
+- Look at a control until it highlights, then press **Space** to activate it. For a consistent offset, press **R** and look at the center dot until it disappears. Press **C** for a new check after moving the camera, changing zoom or changing screens. Press **C** during a recheck to return to the previous fit.
 - **Escape** releases the camera and forgets the calibration. Choose **Use mouse** at any time to leave setup. If the camera is unavailable, the site works with the mouse.
 
 ### How the tracker works
 
-[MediaPipe Face Landmarker](vendor/mediapipe/README.md) runs in a browser worker with one frame in flight. Camera frames and the personal calibration stay in memory on your device. The model measures both irises and eyelids relative to the eye corners, compensates for head rotation, then fits a regularized polynomial for each screen axis. Setup waits for the eyes to settle before sampling. The final three checks never enter the fit. A short median filter and speed-dependent smoothing reduce jitter. The cursor and hit test share a center, and a control must remain the best match for 100 ms before it highlights.
+[MediaPipe Face Landmarker](vendor/mediapipe/README.md) runs in a browser worker with one frame in flight. Camera frames and the personal calibration stay in memory on your device. The model measures both irises and eyelids relative to the eye corners, compensates for head rotation, then fits a regularized polynomial for each screen axis. A second estimate uses contrast in two small aligned eye regions. If either region is unavailable, the tracker continues with landmarks alone. Setup samples each fixation over time and removes isolated outliers. The last three positions stay out of the fit. The cursor responds more quickly when consecutive frames agree on a change of gaze. The cursor and hit test share a center, and a control must remain the best match for 100 ms before it highlights.
+
+A pass requires a majority of settled estimates within 100 CSS pixels of each of three test positions. The radius is smaller in narrow windows. The displayed average miss is the mean of the three median distances, before cursor smoothing. The reported rate counts processed camera frames over the most recent part of the check. Neither metric is uploaded. For an external webcam, center the lens above the display you are using and keep framing fixed throughout the session.
 
 Use Node 22.7+ to run `node --test tests/*.test.mjs`. The tests exercise simulated landmarks, off-grid predictions, lost frames, calibration and verification, filtering and targeting. For a live check, try blinking and moving between neighboring posters. Head tilt, reflections, low light and camera placement can still affect accuracy.
 
-### Replay results
+### Camera and tracking update
+
+We compared the combined tracker with [3e3a6c9](https://github.com/HoloPollock/Eye-Tracking-OS/commit/3e3a6c94dd877c5aeed4aa6e2e1247b9203f2e32) on the same recordings described below. Sixteen webcam sessions guided development. These results combine the other 16 sessions, which had already been used for evaluation in earlier rounds. Each person has equal weight.
+
+| Task | Previous mean error | Updated mean error | Previous within 100 px | Updated within 100 px |
+| --- | ---: | ---: | ---: | ---: |
+| Pointing with Tobii reference | 188 px | 175 px | 30.1% | 38.3% |
+| Looking at dots in a later recording | 154 px | 149 px | 43.1% | 43.1% |
+
+Mean dot jitter fell from 39.9 to 39.1 px across the 16 sessions, but rose from 41.3 to 42.5 px in the final eight. The same five click-timed positions trained each fit. These scores exclude manual recentering. A synthetic 250 px step at 30 frames/s reached 90% of its destination in two frames instead of six. This isolates the cursor filter. Camera and inference delay are additional. These tests do not establish live accuracy on the Opal C1 or any particular webcam.
+
+### Earlier model comparison
 
 Six candidate models were compared with the same five calibration positions and temporal filter. We used 16 [Eye of the Typer](https://webgazer.cs.brown.edu/data/) webcam sessions for development, eight for model selection and eight for the final comparison. Selection gave equal weight to mean error as a fraction of screen diagonal on two tasks, with missing predictions charged half a diagonal. The pose-aware regression model scored 9.00% on the selection set. The runner-up scored 9.06%.
 
 Mean pixel error on the eight final sessions, using the previous preview at [7dcd4fd](https://github.com/HoloPollock/Eye-Tracking-OS/commit/7dcd4fdb4e2958a4a07c1cfb3054095593913967) for comparison, was as follows.
 
-| Task | Previous, nine points | Previous, five points | Current, five points |
+| Task | 7dcd4fd, nine points | 7dcd4fd, five points | 3e3a6c9, five points |
 | --- | ---: | ---: | ---: |
 | Looking at dots in a later recording | 269 px | 288 px | 150 px |
 | Pointing task, compared with a Tobii tracker | 305 px | 354 px | 214 px |

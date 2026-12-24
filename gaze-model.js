@@ -53,7 +53,11 @@ const valid = f => Array.isArray(f) && f.length === 15 && f.every(Number.isFinit
 function solve(X, y, penalty) {
     const cols = X[0].map((_, j) => X.map(x => x[j]));
     const K = cols.map((a, i) => cols.map((b, j) => dot(a, b) + (i === j ? penalty : 0)));
-    const w = cols.map(col => dot(col, y)), n = w.length;
+    return eliminate(K, cols.map(col => dot(col, y)));
+}
+
+function eliminate(K, w) {
+    const n = w.length;
     for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) {
             const m = K[j][i] / K[i][i];
@@ -150,5 +154,58 @@ export function train(samples) {
         }
         const x = xx(z), y = yy(z);
         return Number.isFinite(x + y) ? { x, y } : null;
+    };
+}
+
+// Learn the relation between local eye contrast and gaze on this camera.
+// The extra measurements react to iris motion in the current frame, even
+// when the landmark detector is still smoothing a fast change of gaze.
+function imageVector(f, eyes) {
+    if (!eyes || eyes.grid?.length !== 231) return null;
+    const values = [
+        2 * (f[0] + .19 * f[5]), 2 * f[1], f[3], .5 * f[4],
+        2 * eyes.x, 2 * eyes.y, ...eyes.grid.map(v => v * .35 / Math.sqrt(231))
+    ];
+    return values.every(Number.isFinite) ? values : null;
+}
+
+function fitImages(samples) {
+    const rows = samples.map(({ x, y, f, eyes }) => ({ x, y, v: f && imageVector(f, eyes) }))
+        .filter(r => r.v);
+    if (rows.length < 5 || rows.length < .8 * samples.length) return null;
+    const mu = center(rows.map(r => r.v));
+    const centered = v => v.map((a, i) => a - mu[i]);
+    // There are many more pixel measurements than calibration frames.
+    // Solve the smaller system in sample space, then retain only coefficients.
+    const z = rows.map(r => centered(r.v));
+    const gram = z.map((a, i) => z.map((b, j) => dot(a, b) + (i === j ? .0005 : 0)));
+    function axis(key) {
+        const bias = average(rows.map(r => r[key]));
+        const weights = eliminate(gram.map(r => r.slice()), rows.map(r => r[key] - bias));
+        const coefficients = mu.map((_, i) => dot(weights, z.map(v => v[i])));
+        return v => bias + dot(coefficients, v);
+    }
+    const x = axis('x'), y = axis('y');
+    return (f, eyes) => {
+        const input = imageVector(f, eyes);
+        if (!input) return null;
+        const v = centered(input);
+        return { x: x(v), y: y(v) };
+    };
+}
+
+export function trainTracker(samples) {
+    const geometry = train(samples);
+    if (!geometry) return null;
+    const appearance = fitImages(samples);
+    if (!appearance) return geometry;
+    return (f, eyes) => {
+        const a = geometry(f);
+        if (!a) return null;
+        const b = appearance(f, eyes);
+        if (!b) return a;
+        // Limit the effect of lighting changes or a shifted camera crop.
+        const blend = key => a[key] + .65 * Math.max(-.16, Math.min(.16, b[key] - a[key]));
+        return { x: blend('x'), y: blend('y') };
     };
 }

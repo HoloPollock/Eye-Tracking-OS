@@ -646,6 +646,9 @@ body:has(#tracking-check[open]) { overflow: hidden; }
 #tracking-check.ready #face-box { border-color: #7bffa2; }
 .check-status { color: #5f4523; font-size: 1rem; }
 #tracking-check.ready .check-status { color: var(--accent); }
+.check-score { font-size: 1rem; font-weight: bold; color: var(--accent); }
+.check-stats:empty,
+.check-score:empty,
 .check-status:empty,
 #tracking-check:is([data-state="error"], [data-state="passed"], [data-state="loading"]) .camera-wrap {
     display: none;
@@ -705,3 +708,10 @@ body:has(#tracking-check[open]) { overflow: hidden; }
 }
 #tracking-check .check-exit { font-size: .8rem; padding: 7px 14px; border-width: 1px; }
 #tracking-check .check-foot.top-edge { bottom: auto; top: 16px; }
+
+@media (max-height: 780px) {
+    .check-panel { padding: 12px 0; gap: 10px; }
+    .check-panel h1 { font-size: 2.4rem; }
+    .camera-wrap { width: min(280px, 82vw, 40vh); }
+    #tracking-check .check-actions button { padding: 10px 14px; }
+}

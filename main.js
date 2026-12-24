@@ -1,6 +1,6 @@
 import { features } from './gaze-model.js';
 import { GazeSelection, MAX_GAP } from './gazelistener.js';
-import { TrackingCheck } from './tracking-check.js';
+import { TrackingCheck, Recenter } from './tracking-check.js';
 
 const dialog = document.createElement('dialog');
 dialog.id = 'tracking-check';
@@ -9,6 +9,8 @@ dialog.innerHTML = `
     <section class="check-panel">
         <h1 id="check-title">Tracking check</h1>
         <p class="check-guide"></p>
+        <p class="check-score"></p>
+        <small class="check-stats"></small>
         <div class="camera-wrap">
             <video muted playsinline id="camera"></video>
             <div id="face-box"></div>
@@ -31,6 +33,8 @@ document.body.append(dialog);
 const video = dialog.querySelector('video');
 const title = dialog.querySelector('h1');
 const guide = dialog.querySelector('.check-guide');
+const score = dialog.querySelector('.check-score');
+const stats = dialog.querySelector('.check-stats');
 const status = dialog.querySelector('.check-status');
 const next = dialog.querySelector('.check-next');
 const tryTracking = dialog.querySelector('.check-try');
@@ -43,6 +47,7 @@ const selection = new GazeSelection(document.getElementById('content'), cursor);
 
 let worker = null;
 let predict = null;
+let offset = { x: 0, y: 0 };
 let check = null;
 let state = 'off';
 let lastFrame;
@@ -50,6 +55,7 @@ let watchdog;
 let lastCentered;
 let pointSince;
 let partialFit;
+let frameTimes = [];
 
 function panel(mode, heading, instructions, action) {
     check = null;
@@ -64,6 +70,8 @@ function panel(mode, heading, instructions, action) {
     next.disabled = mode === 'ready' || mode === 'retry' || mode === 'loading';
     next.textContent = action;
     status.textContent = '';
+    score.textContent = '';
+    stats.textContent = '';
     if (!dialog.open) dialog.showModal();
     dialog.focus();
 }
@@ -76,6 +84,7 @@ function stop(error) {
     video.srcObject = null;
     check = null;
     predict = null;
+    offset = { x: 0, y: 0 };
     partialFit = null;
     selection.reset();
     state = 'off';
@@ -108,14 +117,19 @@ function showPoint(paused = false) {
     dot.style.setProperty('--fill', (check.progress * 360) + 'deg');
     dialog.classList.toggle('paused', paused);
     const msg = paused ? 'Paused · Center your face to resume'
+        : check instanceof Recenter ? 'Look at the center dot'
         : (check.testing ? 'Checking your gaze' : 'Follow the dot') +
             ' · ' + (check.index + 1) + ' of ' + check.count;
     if (step.textContent !== msg) step.textContent = msg;
 }
 
-function beginCheck(extended) {
+function beginCheck(extended, recenter = false) {
     partialFit = null;
-    check = new TrackingCheck(innerWidth, innerHeight, extended);
+    selection.reset();
+    frameTimes = [];
+    check = recenter ? new Recenter(innerWidth, innerHeight, predict)
+        : new TrackingCheck(innerWidth, innerHeight, extended);
+    if (!dialog.open) dialog.showModal();
     pointSince = performance.now();
     state = 'running';
     dialog.dataset.state = state;
@@ -133,17 +147,35 @@ function resume() {
 }
 
 function complete(result) {
+    if (result.status === 'centered') {
+        offset = { x: result.dx, y: result.dy };
+        resume();
+        return;
+    }
+    if (result.status === 'unstable') {
+        prepare();
+        guide.textContent = 'The center reading was too far off or unsteady. Start a fresh check, or press C to keep your previous settings.';
+        return;
+    }
     if (result.status === 'passed') {
         predict = result.predict;
-        panel('passed', 'Tracking works', 'You reached all three test dots. Look at an item until it lights up, then press Space to select it.', 'Continue');
-    } else if (result.hits === 2) {
-        panel('retry', 'Tracking is close', 'You reached 2 of 3 test dots. Retry with nine points for a better fit, or try tracking now.', 'Retry check');
+        offset = { x: 0, y: 0 };
+        panel('passed', 'Tracking ready', 'Look at an item and press Space when it lights up. If the cursor drifts, press R and look at the center dot.', 'Continue');
+    } else if (result.predict) {
+        panel('retry', 'Tracking is approximate', 'Retry with nine points or try it now. If the cursor drifts, press R and look at the center dot.', 'Retry check');
         partialFit = result.predict;
         tryTracking.hidden = false;
     } else {
         const problem = result.status === 'no-fit' ? 'We couldn’t measure enough eye movement.'
-            : 'You reached ' + result.hits + ' of 3 test dots.';
-        panel('retry', 'Let’s try again', problem + ' Keep your face well lit and follow each dot until it moves. Retry with nine points.', 'Retry check');
+            : 'The cursor was too far from the test dots.';
+        panel('retry', 'Let’s try again', problem + ' Keep your head still, light your face evenly and follow the dot. Retry with nine points.', 'Retry check');
+    }
+    if (frameTimes.length > 1) {
+        const rate = 1000 * (frameTimes.length - 1) / (frameTimes.at(-1) - frameTimes[0]);
+        stats.textContent = video.videoWidth + ' × ' + video.videoHeight + ' · ' + Math.round(rate) + ' tracking frames/s';
+    }
+    if (Number.isFinite(result.error)) {
+        score.textContent = result.hits + ' of 3 on target · Average miss ' + result.error + ' px';
     }
 }
 
@@ -154,6 +186,7 @@ next.addEventListener('click', () => {
 });
 tryTracking.addEventListener('click', () => {
     predict = partialFit;
+    offset = { x: 0, y: 0 };
     resume();
 });
 dialog.querySelector('.check-mouse').addEventListener('click', () => stop());
@@ -163,7 +196,7 @@ dialog.addEventListener('cancel', event => {
     stop();
 });
 
-function onFrame({ face, time }) {
+function onFrame({ face, time, eyes }) {
     if (document.hidden || performance.now() - time > MAX_GAP) return;
     lastFrame = performance.now();
     const { videoWidth: width, videoHeight: height } = video;
@@ -174,8 +207,10 @@ function onFrame({ face, time }) {
         const centered = f && [face[468], face[473]].every(p => p &&
             Math.abs(p.x - .5) * width * scale < 79 && Math.abs(p.y - .5) * height * scale < 79);
         if (check) {
+            if (time > (frameTimes.at(-1) ?? -Infinity)) frameTimes.push(time);
+            if (frameTimes.length > 90) frameTimes.shift();
             const index = check.index;
-            const result = check.update(centered ? f : null, time);
+            const result = check.update(centered ? f : null, time, eyes);
             if (index !== check.index) pointSince = lastFrame;
             if (result) complete(result);
             else showPoint(!centered);
@@ -191,13 +226,13 @@ function onFrame({ face, time }) {
         return;
     }
 
-    const point = predict?.(f);
+    const point = predict?.(f, eyes);
     if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) {
         selection.update(null, time);
         return;
     }
     const clamp = n => Math.min(1, Math.max(0, n));
-    selection.update({ x: clamp(point.x) * innerWidth, y: clamp(point.y) * innerHeight }, time);
+    selection.update({ x: clamp(point.x + offset.x) * innerWidth, y: clamp(point.y + offset.y) * innerHeight }, time);
 }
 
 async function start() {
@@ -272,6 +307,8 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
         event.preventDefault();
         stop();
+    } else if (event.key.toLowerCase() === 'r' && predict && !dialog.open) {
+        beginCheck(false, true);
     } else if (event.key.toLowerCase() === 'c') {
         if (dialog.open) {
             if (predict) resume();
@@ -295,6 +332,7 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('scroll', () => selection.reset());
 document.addEventListener('visibilitychange', () => {
+    frameTimes = [];
     check?.restartPoint();
     pointSince = performance.now();
     lastFrame = performance.now();
